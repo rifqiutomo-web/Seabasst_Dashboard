@@ -43,8 +43,8 @@ h3{font-size:13px;font-weight:600;color:var(--mute);padding:20px 18px 4px}
 .fab{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;display:flex;justify-content:center;gap:56px;padding:12px 0 calc(16px + env(safe-area-inset-bottom));pointer-events:none}
 .fab button{pointer-events:auto;width:64px;height:64px;border-radius:50%;font-size:34px;line-height:1;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25)}
 .fab .m{background:var(--out)}.fab .p{background:var(--in)}
-#ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20}
-#sheet,#pk{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;background:var(--surf);border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto;transform:translateY(100%);transition:transform .22s ease;z-index:21}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:26}
+#sheet,#pk{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;background:var(--surf);border-radius:22px 22px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto;transform:translateY(100%);transition:transform .22s ease;z-index:27}
 #sheet.open,#pk.open{transform:none}
 .tt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .tt button{padding:10px;border-radius:12px;font-weight:600;background:var(--bg);color:var(--mute)}
@@ -98,6 +98,7 @@ main.ia,main.ib{animation:fd .18s ease}@keyframes fd{from{opacity:.35}}
 .wl{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:4px 18px 8px}
 .wl button{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:16px;background:var(--surf);border:1px solid var(--line);font-size:12px;font-weight:600}.wl button.on{border-color:var(--acc)}
 div.row{cursor:default}
+.dr{display:flex;align-items:center;gap:8px;margin:6px 0}.dr input{flex:1;min-width:0;padding:8px 10px;font-size:14px}.dr span{color:var(--mute)}
 </style>
 </head>
 <body>
@@ -114,7 +115,7 @@ div.row{cursor:default}
     <div class="hh"><h3>Riwayat</h3><div class="seg sm"><button id="sDate" class="on">Tanggal</button><button id="sCat">Kategori</button><button id="sNom">Nominal</button></div></div>
   <div class="hist"><input id="q" type="search" placeholder="Cari keterangan, kategori, nominal" autocomplete="off"><div id="fc"></div></div>
   <div class="hist" id="hs"></div>
-  <div class="note" style="text-align:center;padding:24px 0 0">v2.1 · 22-11-26</div>
+  <div class="note" style="text-align:center;padding:24px 0 0">v2.2 · 19-12-26</div>
 </main>
 <div class="fab"><button class="m" id="addOut" aria-label="Tambah pengeluaran">−</button><button class="p" id="addIn" aria-label="Tambah pemasukan">+</button></div>
 <div id="ov"></div>
@@ -187,6 +188,8 @@ async function call(p) {
   }
   return j.data;
 }
+// Render ulang halaman utama, dan analitik jika sedang terbuka
+const rr = () => { render(); if ($("an").style.display === "block") renderAn(); };
 // Ambil SEMUA data sekali, lalu semua filter dikerjakan di HP (instan).
 async function refresh() {
   $("rf").classList.add("spin");
@@ -194,7 +197,7 @@ async function refresh() {
     const r = await Promise.all([call({action: "list"}), call({action: "budgets"})]);
     all = r[0]; budgets = r[1]; lastSync = Date.now();
     try { localStorage.setItem("fc", JSON.stringify({all, budgets})); } catch (e) {}
-    render(); if ($("an").style.display === "block") renderAn();
+    rr();
   } catch (e) { toast(e.message); }
   $("rf").classList.remove("spin");
 }
@@ -216,6 +219,14 @@ function ring(p) {
   const inf = p === Infinity, col = inf || p > 100 ? "var(--out)" : p >= 80 ? "#f5a524" : "var(--in)", d = inf ? 100 : Math.min(p, 100);
   return `<svg class="rg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.9155" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="18" cy="18" r="15.9155" fill="none" stroke="${col}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${d} ${100 - d}" transform="rotate(-90 18 18)"/><text x="18" y="21.5" text-anchor="middle" font-size="${!inf && p >= 100 ? 9 : 10}" font-weight="800" fill="${col}">${inf ? "!" : Math.round(p)}</text></svg>`;
 }
+// Budget wallet: bulan yang sedang dibuka (atau setahun penuh di mode Tahun)
+function wstat(w) {
+  const y = cur.getFullYear(), yr = mode === "year";
+  const bf = yr ? y + "-01-01" : ymd(new Date(y, cur.getMonth(), 1)), bt = yr ? y + "-12-31" : ymd(new Date(y, cur.getMonth() + 1, 0));
+  const sp = all.filter(r => { const d = r.moment.substring(0, 10); return r.tipe !== "In" && WAL(r.kategori) === w && d >= bf && d <= bt; }).reduce((a, r) => a + r.nominal, 0);
+  const bud = WBUD[w] * (yr ? 12 : 1);
+  return {bud, sp, left: bud - sp, pu: sp / bud * 100};
+}
 function render() {
   $("lbl").textContent = label();
   const [f, t] = range();
@@ -230,6 +241,7 @@ function render() {
   outs.forEach(r => by[r.kategori] = (by[r.kategori] || 0) + r.nominal);
   const ent = Object.entries(by).sort((a, b) => b[1] - a[1]);
   const wt = {red: 0, yellow: 0, green: 0}; outs.forEach(r => wt[WAL(r.kategori)] += r.nominal);
+  const ws = {red: wstat("red"), yellow: wstat("yellow"), green: wstat("green")};
   const sw = selW && wt[selW] ? selW : null;
   let svg = '<circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--line)" stroke-width="5"/>', off = 25;
   ["red", "yellow", "green"].forEach(w => {
@@ -239,16 +251,13 @@ function render() {
     off -= p;
   });
   svg += sw
-    ? `<text x="21" y="18.5" text-anchor="middle" font-size="2.4" fill="var(--mute)">${WN[sw]}</text><text x="21" y="23.5" text-anchor="middle" font-size="3.4" font-weight="800" fill="var(--ink)">${rp(wt[sw])}</text><text x="21" y="27.8" text-anchor="middle" font-size="3.2" font-weight="800" fill="${WCOL[sw]}">${Math.round(wt[sw] / cout * 100)}%</text>`
+    ? `<text x="21" y="17.8" text-anchor="middle" font-size="2.4" fill="var(--mute)">${WN[sw]} · sisa</text><text x="21" y="23" text-anchor="middle" font-size="3.4" font-weight="800" fill="${ws[sw].left < 0 ? "var(--out)" : "var(--ink)"}">${ws[sw].left < 0 ? "-" : ""}${rp(Math.abs(ws[sw].left))}</text><text x="21" y="27.4" text-anchor="middle" font-size="2.8" font-weight="800" fill="${WCOL[sw]}">${Math.round(ws[sw].pu)}% terpakai</text>`
     : `<text x="21" y="20" text-anchor="middle" font-size="2.6" fill="var(--mute)">Keluar</text><text x="21" y="25" text-anchor="middle" font-size="4.6" font-weight="800" fill="var(--ink)">${short(cout)}</text>`;
-  $("wl").innerHTML = ["red", "yellow", "green"].map(w => `<button data-w="${w}" class="${selW === w ? "on" : ""}"><span class="dot" style="background:${WCOL[w]}"></span>${WN[w]}${wt[w] ? " · " + short(wt[w]) : ""}</button>`).join("");
+  $("wl").innerHTML = ["red", "yellow", "green"].map(w => { const l = ws[w].left; return `<button data-w="${w}" class="${selW === w ? "on" : ""}"><span class="dot" style="background:${WCOL[w]}"></span>${WN[w]} · sisa <span style="color:${l < 0 ? "var(--out)" : "inherit"}">${l < 0 ? "-" : ""}${short(Math.abs(l))}</span></button>`; }).join("");
   $("dn").innerHTML = svg;
   if (selW) {
-    const wy = mode === "year", wbd = WBUD[selW] * (wy ? 12 : 1);
-    const [bf, bt] = wy ? [cur.getFullYear() + "-01-01", cur.getFullYear() + "-12-31"] : [ymd(new Date(cur.getFullYear(), cur.getMonth(), 1)), ymd(new Date(cur.getFullYear(), cur.getMonth() + 1, 0))];
-    const sp = all.filter(r => r.tipe !== "In" && WAL(r.kategori) === selW && r.moment.substring(0, 10) >= bf && r.moment.substring(0, 10) <= bt).reduce((a, r) => a + r.nominal, 0);
-    const left = wbd - sp, pu = sp / wbd * 100, col = pu > 100 ? "var(--out)" : pu >= 80 ? "#f5a524" : "var(--in)";
-    $("wb").innerHTML = `<div class="note">${WN[selW]} · ${wy ? "tahun " + cur.getFullYear() : MON[cur.getMonth()] + " " + cur.getFullYear()}</div><b style="font-size:20px;color:${col}">${left < 0 ? "Lebih " : "Sisa "}${rp(Math.abs(left))}</b><div class="note">Terpakai ${rp(sp)} dari ${rp(wbd)} (${Math.round(pu)}%)</div>`;
+    const wy = mode === "year", st = ws[selW], col = st.pu > 100 ? "var(--out)" : st.pu >= 80 ? "#f5a524" : "var(--in)";
+    $("wb").innerHTML = `<div class="note">${WN[selW]} · ${wy ? "tahun " + cur.getFullYear() : MON[cur.getMonth()] + " " + cur.getFullYear()}</div><b style="font-size:20px;color:${col}">${st.left < 0 ? "Lebih " : "Sisa "}${rp(Math.abs(st.left))}</b><div class="note">Terpakai ${rp(st.sp)} dari ${rp(st.bud)} (${Math.round(st.pu)}%)</div>`;
   } else $("wb").innerHTML = "";
   const bm = {}; budgets.forEach(b => bm[b.kategori] = b.budget);
   const isM = mode === "month" && budgets.length;
@@ -283,7 +292,17 @@ function setType(t) { form.type = t; $("tOut").classList.toggle("on", t === "Out
 function drawChips() {
   $("chips").innerHTML = Object.keys(CATS).map(k => `<button data-c="${esc(k)}" class="${k === form.cat ? "on" : ""}">${CATS[k][0]} ${esc(k)}</button>`).join("");
 }
-function openSheet(r, type) {
+// Tanggal default entri baru mengikuti periode yang sedang dibuka:
+// Hari: tanggal itu. Bulan/Tahun: periode lalu = hari terakhir, periode depan = hari pertama, periode ini = hari ini.
+function defDate() {
+  const n = new Date(), t = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  if (mode === "day") return ymd(cur);
+  const y = cur.getFullYear(), m = cur.getMonth();
+  if (mode === "year") return y < t.getFullYear() ? y + "-12-31" : y > t.getFullYear() ? y + "-01-01" : ymd(t);
+  const c = (y - t.getFullYear()) * 12 + (m - t.getMonth());
+  return c < 0 ? ymd(new Date(y, m + 1, 0)) : c > 0 ? ymd(new Date(y, m, 1)) : ymd(t);
+}
+function openSheet(r, type, dstr) {
   form.uid = r ? r.uid : null;
   setType(r ? (r.tipe === "In" ? "In" : "Out") : type);
   form.cat = r ? r.kategori : (type === "In" ? "Other" : "Daily Meals");
@@ -291,7 +310,7 @@ function openSheet(r, type) {
   ex = r ? String(Math.round(r.nominal)) : ""; drawNom();
   $("ket").value = r ? r.keterangan : "";
   const n = new Date();
-  $("wkt").value = r ? r.moment.substring(0, 16).replace(" ", "T") : ymd(mode === "day" ? cur : n) + "T" + pad(n.getHours()) + ":" + pad(n.getMinutes());
+  $("wkt").value = r ? r.moment.substring(0, 16).replace(" ", "T") : (dstr || defDate()) + "T" + pad(n.getHours()) + ":" + pad(n.getMinutes());
   $("del").style.display = r ? "" : "none";
   form.init = snap(); bkArm = false; $("bk").textContent = "‹ Kembali";
   $("ov").style.display = "block";
@@ -317,7 +336,7 @@ async function save() {
   if (isEdit) { const r = all.find(x => x.uid === uid); if (r) Object.assign(r, {tipe: p.tipe, nominal, kategori: p.kategori, keterangan: p.keterangan, moment}); }
   else all.push({uid: "tmp" + Date.now(), moment, tipe: p.tipe, nominal, kategori: p.kategori, keterangan: p.keterangan, entry: moment});
   all.sort((a, b) => a.moment < b.moment ? 1 : -1);
-  render();
+  rr();
   try { await call(isEdit ? Object.assign({action: "edit", uid}, p) : Object.assign({action: "add"}, p)); toast(isEdit ? "Perubahan disimpan" : "Transaksi disimpan"); }
   catch (e) { toast(e.message); }
   refresh();
@@ -327,7 +346,7 @@ async function del() {
   del.armed = false; $("del").textContent = "Hapus";
   const uid = form.uid;
   closeSheet();
-  all = all.filter(r => r.uid !== uid); render();
+  all = all.filter(r => r.uid !== uid); rr();
   try { await call({action: "delete", uid}); toast("Transaksi dihapus"); }
   catch (e) { toast(e.message); }
   refresh();
@@ -447,29 +466,50 @@ document.addEventListener("touchmove", e => {
 }, {passive: false});
 
 // ===== Analitik =====
-const WIN = {day: [7, 14, 30], week: [4, 8, 12], month: [6, 12, 24], year: [3, 5, 10]};
+// Band tanggal dalam hari (+ custom). "Satuan" (Harian/Mingguan/...) hanya menentukan 1 titik chart = berapa lama.
+const BANDS = [[7, "7 hr"], [14, "14 hr"], [30, "30 hr"], [90, "90 hr"], [365, "1 thn"], ["c", "Custom"]];
 const TFN = {day: "Harian", week: "Mingguan", month: "Bulanan", year: "Tahunan"}, UNIT = {day: "hari", week: "pekan", month: "bln", year: "thn"};
 const TYN = {Out: "Keluar", In: "Masuk", Net: "Selisih"};
-let an = {tf: "day", ty: "Out", w: 1, cats: new Set(), sel: null, pick: null, px: [], py: [], vs: [], pr: [], wr: [], wi: []};
+let an = {tf: "day", ty: "Out", band: 14, from: "", to: "", cats: new Set(), sel: null, pick: null, px: [], py: [], vs: [], pr: [], wr: [], wi: [], so: "date", sd: "desc"};
 // Entri "Daily Meals" bernilai 1 = penanda memasak bahan yang sudah dibeli, tidak dihitung di analitik
 const skipA = r => r.kategori === "Daily Meals" && r.nominal === 1;
 const fv = v => (v < 0 ? "-" : "") + rp(Math.abs(v));
 const good = up => an.ty === "Out" ? !up : up;
-function periods(tf, count, skip) {
-  const out = [], t = new Date(); t.setHours(0, 0, 0, 0);
-  for (let i = count - 1 + skip; i >= skip; i--) {
-    let d;
-    if (tf === "day") { d = new Date(t); d.setDate(t.getDate() - i); out.push({k: ymd(d), l: DAYN[d.getDay()] + ", " + d.getDate() + " " + MON[d.getMonth()].substring(0, 3) + " " + d.getFullYear(), x: d.getDate() + "/" + (d.getMonth() + 1)}); }
-    else if (tf === "week") { d = new Date(t); d.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7 * i); const e = new Date(d); e.setDate(d.getDate() + 6); out.push({k: ymd(d), l: d.getDate() + " " + MON[d.getMonth()].substring(0, 3) + " – " + e.getDate() + " " + MON[e.getMonth()].substring(0, 3), x: d.getDate() + "/" + (d.getMonth() + 1)}); }
-    else if (tf === "month") { d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push({k: ymd(d).substring(0, 7), l: MON[d.getMonth()] + " " + d.getFullYear(), x: MON[d.getMonth()].substring(0, 3)}); }
-    else { const y = t.getFullYear() - i; out.push({k: String(y), l: String(y), x: String(y)}); }
-  }
-  return out;
+const dd = s => new Date(s + "T00:00:00");
+const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const nd = (f, e) => Math.round((dd(e) - dd(f)) / 864e5) + 1;
+const fmtD = s => { const d = dd(s); return d.getDate() + " " + MON[d.getMonth()].substring(0, 3) + " " + String(d.getFullYear()).slice(2); };
+const autoTf = len => { an.tf = len <= 31 ? "day" : len <= 120 ? "week" : len <= 800 ? "month" : "year"; };
+// Rentang aktif: preset berakhir hari ini (atau kemarin jika hari ini belum ada entri), custom memakai tanggal pilihan
+function anRange() {
+  if (an.band === "c" && an.from && an.to) return an.from <= an.to ? [an.from, an.to] : [an.to, an.from];
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const td = ymd(t), hasToday = all.some(r => r.moment.startsWith(td) && !skipA(r));
+  const end = hasToday ? t : addD(t, -1), n = an.band === "c" ? 14 : an.band;
+  return [ymd(addD(end, -(n - 1))), ymd(end)];
 }
 function bkey(tf, m) {
   const d = m.substring(0, 10);
   if (tf === "day") return d; if (tf === "month") return d.substring(0, 7); if (tf === "year") return d.substring(0, 4);
-  const t = new Date(d + "T00:00:00"); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return ymd(t);
+  const t = dd(d); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return ymd(t);
+}
+function binfo(tf, k) {
+  if (tf === "day") { const d = dd(k); return {k, l: DAYN[d.getDay()] + ", " + d.getDate() + " " + MON[d.getMonth()].substring(0, 3) + " " + d.getFullYear(), x: d.getDate() + "/" + (d.getMonth() + 1)}; }
+  if (tf === "week") { const d = dd(k), e = addD(d, 6); return {k, l: d.getDate() + " " + MON[d.getMonth()].substring(0, 3) + " – " + e.getDate() + " " + MON[e.getMonth()].substring(0, 3), x: d.getDate() + "/" + (d.getMonth() + 1)}; }
+  if (tf === "month") { const d = new Date(+k.substring(0, 4), +k.substring(5, 7) - 1, 1); return {k, l: MON[d.getMonth()] + " " + d.getFullYear(), x: MON[d.getMonth()].substring(0, 3)}; }
+  return {k, l: k, x: k};
+}
+function buckets(tf, f, e) {
+  const out = [], seen = new Set(), end = dd(e);
+  for (let c = dd(f); c <= end; c.setDate(c.getDate() + 1)) { const k = bkey(tf, ymd(c)); if (!seen.has(k)) { seen.add(k); out.push(binfo(tf, k)); } }
+  return out;
+}
+// Nilai satu transaksi di analitik; null = tidak dihitung. Default: tanpa Papan dan Invest.
+function anVal(r) {
+  if (skipA(r)) return null;
+  if (an.cats.size ? !an.cats.has(r.kategori) : (r.kategori === "Papan" || r.kategori === "Invest")) return null;
+  const isIn = r.tipe === "In"; if (an.ty !== "Net" && (an.ty === "In") !== isIn) return null;
+  return an.ty === "Net" ? (isIn ? r.nominal : -r.nominal) : r.nominal;
 }
 function setSel(i) {
   an.sel = i; const x = an.px[i], y = an.py[i], vs = an.vs, pr = an.pr;
@@ -483,29 +523,37 @@ function setPick() {
   if (an.pick === null) { c.setAttribute("r", 0); return; }
   c.setAttribute("cx", an.px[an.pick]); c.setAttribute("cy", an.py[an.pick]); c.setAttribute("r", 7);
 }
-// Daftar transaksi: semua di rentang, atau hanya pada titik timeline yang dipilih
+// Tanggal untuk entri baru dari analitik: tanggal spesifik jika ada yang terfilter, selain itu hari ini
+function anAddDate() {
+  const [f, e] = anRange();
+  if (an.pick !== null && an.tf === "day" && an.pr[an.pick]) return an.pr[an.pick].k;
+  if (f === e) return f;
+  return ymd(new Date());
+}
+function sortRows(a) {
+  const m = an.sd === "asc" ? 1 : -1, cmpD = (x, y) => x.moment < y.moment ? -1 : x.moment > y.moment ? 1 : 0;
+  return a.slice().sort((x, y) => an.so === "nom" ? m * (x.nominal - y.nominal) || cmpD(y, x) : an.so === "cat" ? m * x.kategori.localeCompare(y.kategori) || cmpD(y, x) : m * cmpD(x, y));
+}
+// Daftar transaksi: semua di rentang, atau hanya pada titik timeline yang dipilih. Bisa edit (tap), tambah, dan urut.
 function renderList() {
-  const sel = an.wr.filter((r, k) => an.pick === null || an.wi[k] === an.pick);
-  $("al").innerHTML = `<h3>${an.pick === null ? "Semua transaksi" : esc(an.pr[an.pick].l)} · ${sel.length}</h3>` +
-    (an.pick !== null ? '<div class="note">Tap titik yang sama lagi untuk kembali ke semua</div>' : '<div class="note">Tap titik di chart untuk melihat transaksi di titik itu</div>') +
-    (sel.length ? sel.slice(0, 100).map(r => rowHtml(r, true, "div")).join("") + (sel.length > 100 ? `<div class="note">dan ${sel.length - 100} lainnya</div>` : "") : '<div class="empty">Tidak ada transaksi.</div>');
+  const sel = sortRows(an.wr.filter((r, k) => an.pick === null || an.wi[k] === an.pick));
+  const sb = [["date", "Tanggal"], ["nom", "Nilai"], ["cat", "Kategori"]].map(([k, t]) => `<button data-so="${k}" class="${an.so === k ? "on" : ""}">${t}${an.so === k ? (an.sd === "desc" ? " ↓" : " ↑") : ""}</button>`).join("");
+  $("al").innerHTML = `<div class="hh" style="padding-right:0"><h3>${an.pick === null ? "Semua transaksi" : esc(an.pr[an.pick].l)} · ${sel.length}</h3><div class="seg sm"><button data-add="Out">− Keluar</button><button data-add="In">+ Masuk</button></div></div>` +
+    `<div class="seg sm f">${sb}</div>` +
+    (an.pick !== null ? '<div class="note">Tap titik yang sama lagi untuk kembali ke semua · tap transaksi untuk edit/hapus</div>' : '<div class="note">Tap titik di chart untuk melihat transaksi di titik itu · tap transaksi untuk edit/hapus</div>') +
+    (sel.length ? sel.slice(0, 100).map(r => rowHtml(r, true)).join("") + (sel.length > 100 ? `<div class="note">dan ${sel.length - 100} lainnya</div>` : "") : '<div class="empty">Tidak ada transaksi.</div>');
   setPick();
 }
 function renderAn() {
-  const n = WIN[an.tf][an.w], td = ymd(new Date());
-  // Harian: jika hari ini belum ada entri, hari ini tidak dihitung (rentang berakhir kemarin)
-  const skip = an.tf === "day" && !all.some(r => r.moment.startsWith(td) && !skipA(r)) ? 1 : 0;
-  const pr2 = periods(an.tf, 2 * n, skip), idx = {}; pr2.forEach((p, i) => idx[p.k] = i);
-  const v2 = Array(2 * n).fill(0), wr = [], wi = [];
+  const [f, e] = anRange(), len = nd(f, e), pf = ymd(addD(dd(f), -len)), pe = ymd(addD(dd(f), -1));
+  const pr = buckets(an.tf, f, e), n = pr.length, idx = {}; pr.forEach((p, i) => idx[p.k] = i);
+  const vs = Array(n).fill(0), wr = [], wi = []; let psum = 0;
   all.forEach(r => {
-    if (skipA(r)) return;
-    if (an.cats.size ? !an.cats.has(r.kategori) : r.kategori === "Papan") return;
-    const isIn = r.tipe === "In"; if (an.ty !== "Net" && (an.ty === "In") !== isIn) return;
-    const i = idx[bkey(an.tf, r.moment)]; if (i === undefined) return;
-    v2[i] += an.ty === "Net" ? (isIn ? r.nominal : -r.nominal) : r.nominal;
-    if (i >= n) { wr.push(r); wi.push(i - n); }
+    const v = anVal(r); if (v === null) return;
+    const d = r.moment.substring(0, 10);
+    if (d >= f && d <= e) { const i = idx[bkey(an.tf, d)]; if (i === undefined) return; vs[i] += v; wr.push(r); wi.push(i); }
+    else if (d >= pf && d <= pe) psum += v;
   });
-  const vs = v2.slice(n), pvs = v2.slice(0, n), pr = pr2.slice(n), pp = pr2.slice(0, n);
   if (an.sel === null || an.sel >= n) an.sel = n - 1;
   if (an.pick !== null && an.pick >= n) an.pick = null;
   an.vs = vs; an.pr = pr; an.wr = wr; an.wi = wi;
@@ -514,36 +562,53 @@ function renderAn() {
   an.px = vs.map((_, i) => X(i)); an.py = vs.map(v => Y(v));
   const lc = an.ty === "Out" ? "var(--out)" : an.ty === "In" ? "var(--in)" : "var(--acc)";
   let g = "";
-  [0, 1 / 3, 2 / 3, 1].forEach(f => { const v = lo + f * (hi - lo), y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 4}" y="${y + 3}" text-anchor="end" font-size="8" fill="var(--mute)">${v < 0 ? "-" : ""}${short(Math.abs(v))}</text>`; });
+  [0, 1 / 3, 2 / 3, 1].forEach(f2 => { const v = lo + f2 * (hi - lo), y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 4}" y="${y + 3}" text-anchor="end" font-size="8" fill="var(--mute)">${v < 0 ? "-" : ""}${short(Math.abs(v))}</text>`; });
   const pts = vs.map((v, i) => an.px[i] + "," + an.py[i]);
   g += `<path d="M${pts.join("L")}L${an.px[n - 1]},${Y(0)}L${an.px[0]},${Y(0)}Z" fill="${lc}" opacity=".12"/><polyline points="${pts.join(" ")}" fill="none" stroke="${lc}" stroke-width="2" stroke-linejoin="round"/>`;
   if (n <= 31) vs.forEach((v, i) => g += `<circle cx="${an.px[i]}" cy="${an.py[i]}" r="2" fill="${lc}"/>`);
   const ev = Math.ceil(n / 6); pr.forEach((p, i) => { if ((n - 1 - i) % ev === 0) g += `<text x="${an.px[i]}" y="${H - 6}" text-anchor="middle" font-size="8" fill="var(--mute)">${p.x}</text>`; });
   g += `<line id="cx" y1="${T}" y2="${H - B}" stroke="var(--ink)" stroke-dasharray="3 3" opacity=".5"/><circle id="cd" r="4.5" fill="${lc}" stroke="var(--surf)" stroke-width="2"/><circle id="cp" r="0" fill="none" stroke="var(--acc)" stroke-width="2"/>`;
   // EDA
-  const tot = a => a.reduce((x, y) => x + y, 0), sum = tot(vs), psum = tot(pvs), dsum = sum - psum, dpc = psum ? dsum / Math.abs(psum) * 100 : null;
+  const sum = vs.reduce((x, y) => x + y, 0), dsum = sum - psum, dpc = psum ? dsum / Math.abs(psum) * 100 : null;
   const mean = sum / n, srt = vs.slice().sort((a, b) => a - b), med = n % 2 ? srt[(n - 1) / 2] : (srt[n / 2 - 1] + srt[n / 2]) / 2;
   let sx = 0, sy = 0, sxy = 0, sxx = 0; vs.forEach((y, i) => { sx += i; sy += y; sxy += i * y; sxx += i * i; });
   const slope = (n * sxy - sx * sy) / ((n * sxx - sx * sx) || 1), flat = !mean || Math.abs(slope) < .01 * Math.abs(mean);
   const tcol = flat ? "var(--mute)" : good(slope > 0) ? "var(--in)" : "var(--out)", dcol = !dsum ? "var(--mute)" : good(dsum > 0) ? "var(--in)" : "var(--out)";
   const seg = (items, attr, cur2) => `<div class="seg sm f">` + items.map(([k, t]) => `<button data-${attr}="${k}" class="${k == cur2 ? "on" : ""}">${t}</button>`).join("") + "</div>";
-  $("ab").innerHTML = seg(Object.entries(TFN), "tf", an.tf) + seg(Object.entries(TYN), "ty", an.ty) + seg(WIN[an.tf].map((v, i) => [i, v + " " + UNIT[an.tf]]), "w", an.w) +
+  const cust = an.band === "c" ? `<div class="dr"><input type="date" id="df" value="${f}"><span>–</span><input type="date" id="dt" value="${e}"></div>` : "";
+  $("ab").innerHTML = seg(Object.entries(TFN), "tf", an.tf) + seg(Object.entries(TYN), "ty", an.ty) + seg(BANDS, "b", an.band) + cust +
+    `<div class="note">${fmtD(f)} – ${fmtD(e)} · ${len} hari · 1 titik = 1 ${UNIT[an.tf]}</div>` +
     `<div id="ci"></div><svg id="cv" class="cv" viewBox="0 0 ${W} ${H}">${g}</svg>` +
-    `<h3>Kategori <span class="note">(default tanpa Papan, pilih manual untuk menyertakannya)</span></h3><div class="chips"><button data-call="1" class="${an.cats.size ? "" : "on"}">Semua (tanpa Papan)</button>` + Object.keys(CATS).map(k => `<button data-c="${esc(k)}" class="${an.cats.has(k) ? "on" : ""}">${CATS[k][0]} ${esc(k)}</button>`).join("") + "</div>" +
+    `<h3>Kategori <span class="note">(default tanpa Papan &amp; Invest, pilih manual untuk menyertakannya)</span></h3><div class="chips"><button data-call="1" class="${an.cats.size ? "" : "on"}">Semua (tanpa Papan &amp; Invest)</button>` + Object.keys(CATS).map(k => `<button data-c="${esc(k)}" class="${an.cats.has(k) ? "on" : ""}">${CATS[k][0]} ${esc(k)}</button>`).join("") + "</div>" +
     `<h3>Ringkasan ${TYN[an.ty]} · ${TFN[an.tf]}</h3><div class="st"><div><span>Total</span><b>${fv(sum)}</b></div><div><span>Rata-rata/${UNIT[an.tf]}</span><b>${fv(mean)}</b></div><div><span>Median</span><b>${fv(med)}</b></div><div><span>Tren</span><b style="color:${tcol}">${flat ? "Stabil" : (slope > 0 ? "↗ naik " : "↘ turun ") + short(Math.abs(slope)) + "/" + UNIT[an.tf]}</b></div>` +
-    `<div><span>Periode sebelumnya</span><b>${fv(psum)}</b><span>${pp[0].x} – ${pp[n - 1].x}</span></div><div><span>Perubahan</span><b style="color:${dcol}">${dsum >= 0 ? "+" : "-"}${rp(Math.abs(dsum))}</b><span style="color:${dcol}">${dpc === null ? "-" : (dpc >= 0 ? "+" : "") + Math.round(dpc) + "%"}</span></div>` +
+    `<div><span>Periode sebelumnya</span><b>${fv(psum)}</b><span>${fmtD(pf)} – ${fmtD(pe)}</span></div><div><span>Perubahan</span><b style="color:${dcol}">${dsum >= 0 ? "+" : "-"}${rp(Math.abs(dsum))}</b><span style="color:${dcol}">${dpc === null ? "-" : (dpc >= 0 ? "+" : "") + Math.round(dpc) + "%"}</span></div>` +
     `<div><span>Jumlah transaksi</span><b>${wr.length}</b></div><div><span>Rata-rata/transaksi</span><b>${an.ty !== "Net" && wr.length ? rp(sum / wr.length) : "-"}</b></div></div><div id="al"></div>`;
+  const dc = () => { autoTf(nd(...anRange())); an.sel = null; an.pick = null; renderAn(); };
+  if ($("df")) {
+    $("df").onchange = ev => { if (ev.target.value) { an.from = ev.target.value; if (an.to < an.from) an.to = an.from; dc(); } };
+    $("dt").onchange = ev => { if (ev.target.value) { an.to = ev.target.value; if (an.from > an.to) an.from = an.to; dc(); } };
+  }
   const cv = $("cv"); let down = null;
-  const mv = e => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W; setSel(Math.max(0, Math.min(n - 1, n > 1 ? Math.round((x - L) / step) : 0))); };
-  cv.onpointerdown = e => { down = e.clientX; mv(e); }; cv.onpointermove = mv;
-  cv.onpointerup = e => { const moved = down !== null && Math.abs(e.clientX - down) > 8; down = null; an.pick = !moved && an.pick === an.sel ? null : an.sel; renderList(); };
+  const mv = ev => { const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W; setSel(Math.max(0, Math.min(n - 1, n > 1 ? Math.round((x - L) / step) : 0))); };
+  cv.onpointerdown = ev => { down = ev.clientX; mv(ev); }; cv.onpointermove = mv;
+  cv.onpointerup = ev => { const moved = down !== null && Math.abs(ev.clientX - down) > 8; down = null; an.pick = !moved && an.pick === an.sel ? null : an.sel; renderList(); };
   setSel(an.sel); renderList();
 }
 $("ab").onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.tf) { an.tf = d.tf; an.w = 1; an.sel = null; an.pick = null; }
+  if (d.uid) {
+    if (d.uid.startsWith("tmp")) { toast("Masih menyimpan, tunggu sebentar"); return; }
+    const r = all.find(x => x.uid === d.uid); if (r) openSheet(r); return;
+  }
+  if (d.so) { if (an.so === d.so) an.sd = an.sd === "desc" ? "asc" : "desc"; else { an.so = d.so; an.sd = d.so === "cat" ? "asc" : "desc"; } renderList(); return; }
+  if (d.add) { openSheet(null, d.add, anAddDate()); return; }
+  if (d.tf) { an.tf = d.tf; an.sel = null; an.pick = null; }
   else if (d.ty) { an.ty = d.ty; }
-  else if (d.w) { an.w = +d.w; an.sel = null; an.pick = null; }
+  else if (d.b) {
+    if (d.b === "c") { if (an.band !== "c") { const [f, t] = anRange(); an.from = f; an.to = t; } an.band = "c"; }
+    else { an.band = +d.b; autoTf(an.band); }
+    an.sel = null; an.pick = null;
+  }
   else if (d.call) an.cats.clear();
   else if (d.c) { if (an.cats.has(d.c)) an.cats.delete(d.c); else an.cats.add(d.c); }
   else return;
